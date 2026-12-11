@@ -153,14 +153,14 @@ pnpm agent                  # Ask Signal
 The scorer is written to run as a Vercel Daemon, which hands it a fresh AI Gateway token in a file. To run it locally, put the `VERCEL_OIDC_TOKEN` from `vercel env pull` in a file, then:
 
 ```bash
-pip install -r scorer/requirements.txt
-VERCEL_OIDC_TOKEN_FILE=path/to/token python scorer/worker.py
+pip install -r backend/requirements.txt
+VERCEL_OIDC_TOKEN_FILE=path/to/token python backend/worker.py
 ```
 
 Tests:
 
 ```bash
-python scorer/check_scoring.py
+python backend/check_scoring.py
 pnpm --dir web test
 ```
 

@@ -60,7 +60,7 @@ reader's destination restrictions in code and does not change infrastructure.
 Run the focused, offline regression with the scorer's dependencies installed:
 
 ```sh
-python scorer/check_article_fetch.py
+python backend/check_article_fetch.py
 ```
 
 It exercises the real HTTP transport against fake TCP peers, including DNS

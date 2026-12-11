@@ -1,4 +1,4 @@
-"""Offline security regression: python scorer/check_article_fetch.py.
+"""Offline security regression: python backend/check_article_fetch.py.
 
 Exercises HTTPX/HTTPcore's real HTTP/1.1 and TLS setup with a fake TCP peer.
 No embedding model, database, credentials, or external network are required.
