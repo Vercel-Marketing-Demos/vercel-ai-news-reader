@@ -1,7 +1,7 @@
-"""Offline regression: python scorer/check_scoring.py.
+"""Offline regression: python backend/check_scoring.py.
 
 Uses the real scorer with fake LLM/database calls. No embedding model download,
-credentials, or external services are required; install scorer/requirements.txt.
+credentials, or external services are required; install backend/requirements.txt and fastembed.
 """
 
 import asyncio
