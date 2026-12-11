@@ -1,8 +1,9 @@
 FROM python:3.12-slim
 WORKDIR /app
 
+# requirements.txt is shared with the Python API; only the scorer needs the embedding model.
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt fastembed
 
 # Bake the embedding model into the image so new instances start without downloading it.
 ENV FASTEMBED_CACHE_PATH=/models
