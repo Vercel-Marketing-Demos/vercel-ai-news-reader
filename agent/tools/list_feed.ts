@@ -14,7 +14,7 @@ export default defineTool({
       join scores s on s.article_id = a.id
       where s.score is not null
         and a.published_at > now() - interval '7 days'
-        and a.source in (select name from feeds where enabled)
+        and (a.source in (select name from feeds where enabled) or a.added_at is not null)
       order by s.score desc
       limit 20
     `;

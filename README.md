@@ -61,6 +61,7 @@ flowchart LR
   edge --> web[Next.js app]
   edge --> agent[Ask Signal<br/>eve agent]
   web -- service binding --> api[Python API]
+  agent -- service binding --> api
   api -- rescore --> queue[[Vercel Queues]]
   queue --> scorer[Scorer daemon<br/>Python]
   sources[(News sites<br/>and feeds)] --> scorer
@@ -69,12 +70,15 @@ flowchart LR
   agent --> db
   scorer --> gateway{{AI Gateway}}
   agent --> gateway
+  api --> db
+  api --> gateway
 ```
 
 | Part | What it does | Built with |
 | --- | --- | --- |
 | **Web app** | Renders the feed on the server, and checks for new scores every few seconds | [Next.js on Fluid Compute](https://vercel.com/docs/fluid-compute) |
 | **Scorer** | Scans sources, reads each article, filters it with embeddings, and scores it | [Vercel Daemons](https://vercel.com/docs/daemons) |
+| **Tell me about this** | Paste any link, and the private Python API reads it with the scorer's reader, scores it, and adds it to your feed. Ask Signal can do it too | [Services](https://vercel.com/docs/services/bindings) |
 | **Rescores** | When you change your interests, the web app asks the private API, which queues a rescore | [Services](https://vercel.com/docs/services/bindings) and [Vercel Queues](https://vercel.com/docs/queues) |
 | **Ask Signal** | An agent whose instructions, tools and chat channel are files in `agent/` | [eve](https://eve.dev/docs) |
 | **Models** | Claude Haiku scores stories, Claude Sonnet answers questions, both through one endpoint with no API keys | [AI Gateway](https://vercel.com/docs/ai-gateway) |
@@ -161,6 +165,7 @@ Tests:
 
 ```bash
 python backend/check_scoring.py
+python backend/check_api.py
 pnpm --dir web test
 ```
 

@@ -35,6 +35,7 @@ export type FeedItem = {
   excerpt: string; // the article's opening; the rest stays at the source
   headlineOnly: boolean; // the page couldn't be read, so Signal has only the headline and a line of summary
   coverage: { source: string; url: string } | null; // another source's story Signal read instead
+  addedByYou: boolean; // pasted into "Tell me about this", not from one of your sources
 };
 
 // Null until you've said what you care about: then Signal opens on Setup to ask. Cached per request,
@@ -107,11 +108,12 @@ export async function getFeed(sort: Sort, filter: string | null): Promise<FeedIt
       case when s.article_id is null then 'pending' when s.score is null then 'no-match' else 'scored' end as status,
       coalesce(s.topics, '{}') as topics,
       coalesce(s.takeaways, '{}') as takeaways, coalesce(s.reading, '[]') as reading,
-      a.image, a.description, a.author, left(a.text, ${EXCERPT_CHARS}) as excerpt
+      a.image, a.description, a.author, left(a.text, ${EXCERPT_CHARS}) as excerpt,
+      a.added_at is not null as "addedByYou"
     from articles a
     left join scores s on s.article_id = a.id
     left join articles c on c.id = a.covered_by
-    where a.source in (select name from feeds where enabled)
+    where (a.source in (select name from feeds where enabled) or a.added_at is not null)
       -- A story that another one was interpreted from shows inside that one, not twice.
       and not exists (select 1 from articles p where p.covered_by = a.id and p.source in (select name from feeds where enabled))
       and (${sort} = 'latest' or a.published_at > now() - interval '7 days')
@@ -130,7 +132,8 @@ export async function getFeedTopics(): Promise<string[]> {
     select distinct unnest(s.topics) as topic
     from scores s
     join articles a on a.id = s.article_id
-    where a.published_at > now() - interval '7 days' and a.source in (select name from feeds where enabled)
+    where a.published_at > now() - interval '7 days'
+      and (a.source in (select name from feeds where enabled) or a.added_at is not null)
     order by topic
   `;
   return rows.map((row) => row.topic as string);

@@ -1,4 +1,4 @@
-"""Read untrusted article links without granting access to the daemon's network."""
+"""Read untrusted article links without granting access to the daemon's or the API's network."""
 
 import asyncio
 import ipaddress
@@ -104,13 +104,15 @@ async def read_article(url: str) -> dict | None:
         response = await fetch_article(url)
     except (httpx.HTTPError, httpx.InvalidURL, OSError, ValueError, TimeoutError) as error:
         # e.g. a 403 from a site that blocks cloud servers, a timeout, or an address we refuse
-        print(f"[scorer] couldn't fetch {url}: {error!r}")
+        print(f"[reader] couldn't fetch {url}: {error!r}")
         return None
     page = trafilatura.bare_extraction(response.text, with_metadata=True)
     if not page or not page.text:
-        print(f"[scorer] no article text found at {url} ({response.headers.get('content-type')})")
+        print(f"[reader] no article text found at {url} ({response.headers.get('content-type')})")
         return None
     return {
+        "title": page.title,
+        "site": page.sitename or httpx.URL(url).host.removeprefix("www."),  # names a pasted link, which has no feed
         "text": page.text[:ARTICLE_CHARS],
         "image": page.image if (page.image or "").startswith("https://") else None,
         "description": page.description,
