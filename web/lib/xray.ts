@@ -32,7 +32,7 @@ export const parts = {
   },
   api: {
     name: "A private Python service",
-    what: "Paste a link into Tell me about this, and a FastAPI service in the same project reads it with the scorer's own Python reader and scores it. It also passes interest changes on to the scorer. It has no public URL: only the web app and Ask Signal reach it, through service bindings.",
+    what: "Paste a link into Tell me about this, and a FastAPI service in the same project reads it with the scorer's own Python reader and scores it. A podcast episode it hands to the scorer through a queue, since only the scorer's container can transcribe audio. It also passes interest changes on to the scorer. It has no public URL: only the web app and Ask Signal reach it, through service bindings.",
     why: "Use the right language for each job, in one project and one deploy, with no keys to manage between your own services.",
     href: "https://vercel.com/docs/services/bindings",
   },
