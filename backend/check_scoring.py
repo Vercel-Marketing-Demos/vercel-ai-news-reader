@@ -120,6 +120,28 @@ class ScoringChecks(unittest.IsolatedAsyncioTestCase):
             await worker.score(self.conn, articles()[:1], PROFILE)
         self.conn.execute.assert_not_awaited()
 
+    async def test_episodes_with_only_show_notes_are_transcribed(self):
+        episode = {"title": "Episode", "source": "Latent Space", "audio_url": "https://cdn.example/e.mp3"}
+        episodes = [
+            {**episode, "id": "notes", "text": "Show notes"},
+            {**episode, "id": "done", "text": "Show notes", "transcribed_at": "yesterday"},
+            {**episode, "id": "long", "text": "Useful news " * 1000},
+            {**episode, "id": "fails", "text": "Show notes", "audio_url": "https://cdn.example/broken.mp3"},
+        ]
+
+        async def transcribe(url):
+            if "broken" in url:
+                raise RuntimeError("ffmpeg couldn't read the episode")
+            return "Useful news from the episode"
+
+        with patch.object(worker, "transcribe", AsyncMock(side_effect=transcribe)) as listened:
+            await worker.score(self.conn, episodes, PROFILE)
+        self.assertEqual([call.args[0] for call in listened.await_args_list], [episode["audio_url"], "https://cdn.example/broken.mp3"])
+        judged = {call.args[0]["id"]: call.args[0]["text"] for call in self.judge.await_args_list}
+        self.assertEqual(judged["notes"], "Useful news from the episode")
+        self.assertEqual(judged["fails"], "Show notes")  # scored from its show notes instead
+        self.assertEqual(judged["done"], "Show notes")
+
 
 
 class ScanChecks(unittest.IsolatedAsyncioTestCase):

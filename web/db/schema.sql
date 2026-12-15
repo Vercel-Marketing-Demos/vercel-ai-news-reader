@@ -120,3 +120,8 @@ create table if not exists added_days (
   day   date primary key,
   links integer not null default 0
 );
+
+-- Podcasts: when an episode's page is only show notes, the scorer listens to the episode
+-- (backend/podcasts.py) and scores what was said. transcribed_at is when it did.
+alter table articles add column if not exists audio_url      text;
+alter table articles add column if not exists transcribed_at timestamptz;

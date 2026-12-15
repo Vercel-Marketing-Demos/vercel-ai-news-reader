@@ -15,6 +15,7 @@ from vercel.queue import ALL_DEPLOYMENTS, QueueClient, subscribe
 
 from articles import read_article
 from db import connect, fetch_all
+from podcasts import TRANSCRIBE_BELOW, transcribe
 from scoring import BRIEF_CHARS, ask, is_brief, judge, save_score
 from sources import fetch_stories
 
@@ -107,6 +108,8 @@ async def score(conn: psycopg.AsyncConnection, articles: list[dict], profile: di
 
     async def score_one(article: dict) -> None:
         try:
+            if article.get("audio_url") and not article.get("transcribed_at") and len(article["text"]) < TRANSCRIBE_BELOW:
+                article = await listen(conn, article)
             # With only a headline, read another source's coverage of the same news instead, if any.
             coverage = article.get("coverage") or (await find_coverage(conn, article) if is_brief(article) else None)
             subject = article
@@ -131,6 +134,20 @@ async def score(conn: psycopg.AsyncConnection, articles: list[dict], profile: di
         await asyncio.gather(*(score_one(article) for article in relevant[offset:offset + LLM_CONCURRENCY]))
 
 
+async def listen(conn: psycopg.AsyncConnection, article: dict) -> dict:
+    """An episode whose page is only show notes: score what was said in it instead."""
+    try:
+        text = await transcribe(article["audio_url"])
+    except Exception as error:
+        print(f"[scorer] couldn't transcribe {article['title']}; scoring its show notes: {error!r}")
+        return article
+    await conn.execute(
+        "update articles set text = %s, transcribed_at = now(), read_at = coalesce(read_at, now()) where id = %s",
+        (text, article["id"]),
+    )
+    return {**article, "text": text, "read": True}
+
+
 async def scan() -> None:
     async with await connect() as conn:
         stories = await fetch_stories(await fetch_all(conn, "select name, url from feeds where enabled"))
@@ -140,12 +157,12 @@ async def scan() -> None:
             new += await fetch_all(
                 conn,
                 """
-                insert into articles (id, url, title, source, published_at, text)
-                values (%s, %s, %s, %s, %s, %s)
+                insert into articles (id, url, title, source, published_at, text, audio_url)
+                values (%s, %s, %s, %s, %s, %s, %s)
                 on conflict do nothing
-                returning id, url, title, source, text, published_at, false as read
+                returning id, url, title, source, text, published_at, audio_url, false as read
                 """,
-                story.id, story.url, story.title, story.source, story.published_at, story.text,
+                story.id, story.url, story.title, story.source, story.published_at, story.text, story.audio_url,
             )
 
         # Read the page of each new article, and retry recent ones whose page failed before (the
@@ -163,7 +180,7 @@ async def scan() -> None:
               limit %s
               for update skip locked
             )
-            returning id, url, title, source, text, published_at, false as read
+            returning id, url, title, source, text, published_at, audio_url, transcribed_at, false as read
             """,
             READ_ATTEMPTS, [article["id"] for article in new], READ_BATCH_SIZE,
         )
@@ -236,6 +253,7 @@ async def rescore_pending() -> None:
         articles = await fetch_all(
             conn,
             """select a.id, a.title, a.source, a.text, a.published_at, a.read_at is not null as read,
+                      a.audio_url, a.transcribed_at,
                       case when c.id is null then null
                            else json_build_object('id', c.id, 'title', c.title, 'source', c.source, 'text', c.text)
                       end as coverage

@@ -216,6 +216,7 @@ function Photo({ src, className }: { src: string; className: string }) {
 function Meta({ item }: { item: FeedItem }) {
   const via = item.coverage ? `via ${item.coverage.source}` : item.headlineOnly ? "Headline only" : null;
   const added = item.addedByYou ? "Added by you" : null;
+  const audio = item.fromAudio ? "From the audio" : null;
   return (
     <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
       <span className="flex items-center gap-1.5">
@@ -226,7 +227,7 @@ function Meta({ item }: { item: FeedItem }) {
         >
           {item.source[0]}
         </span>
-        {[item.source, timeAgo(item.published_at), via, added].filter(Boolean).join(" · ")}
+        {[item.source, timeAgo(item.published_at), via, added, audio].filter(Boolean).join(" · ")}
       </span>
       {item.topics.map((topic) => (
         <span key={topic} className="tint rounded-full px-2 py-0.5" style={{ "--hue": hue(topic) } as CSSProperties}>
