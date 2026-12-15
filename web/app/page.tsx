@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import Link from "next/link";
 import { getFeed, getFeedTopics, getProfile, type Sort } from "@/lib/db";
 import { followUpsFlag } from "@/flags";
+import { AddLink } from "./add-link";
 import { AutoRefresh } from "./auto-refresh";
 import { Story, type StorySize } from "./story";
 
@@ -38,6 +39,7 @@ export default async function FeedPage({ searchParams }: PageProps<"/">) {
 
   return (
     <section>
+      <AddLink />
       <nav aria-label="Sort" className="flex gap-1 rounded-lg bg-surface p-1 text-sm w-fit">
         {SORTS.map(({ value, label }) => (
           <Link
@@ -72,7 +74,13 @@ export default async function FeedPage({ searchParams }: PageProps<"/">) {
       ) : (
         <ol className="mt-8 grid gap-4 sm:grid-cols-2">
           {feed.map((item, index) => (
-            <Story key={item.id} item={item} followUps={followUps} size={front ? frontPage(index) : "row"} />
+            <Story
+              key={item.id}
+              item={item}
+              followUps={followUps}
+              size={front ? frontPage(index) : "row"}
+              open={item.id === params.story}
+            />
           ))}
         </ol>
       )}

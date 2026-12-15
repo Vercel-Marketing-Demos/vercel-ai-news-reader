@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 # The embedding model is unrelated to score preparation; do not download it.
 with patch("fastembed.TextEmbedding"):
+    import scoring
     import worker
 
 
@@ -39,15 +40,15 @@ class ReadingChecks(unittest.TestCase):
     def test_empty_and_blank_articles(self):
         for text in ("", " \n\t\n"):
             with self.subTest(text=text):
-                self.assertEqual(worker.reading(text, []), [])
-                self.assertEqual(worker.reading(text, answer()["points"]), [])
+                self.assertEqual(scoring.reading(text, []), [])
+                self.assertEqual(scoring.reading(text, answer()["points"]), [])
 
     def test_openings_gaps_and_utf16_marks(self):
-        self.assertEqual(worker.reading(" Only paragraph ", []), [{"text": "Only paragraph", "gap": False}])
-        self.assertEqual(worker.reading("First\n\nSecond", []), [
+        self.assertEqual(scoring.reading(" Only paragraph ", []), [{"text": "Only paragraph", "gap": False}])
+        self.assertEqual(scoring.reading("First\n\nSecond", []), [
             {"text": "First", "gap": False}, {"text": "Second", "gap": False},
         ])
-        self.assertEqual(worker.reading("First\nSecond\nSkipped\n😀 Useful   news", answer()["points"]), [
+        self.assertEqual(scoring.reading("First\nSecond\nSkipped\n😀 Useful   news", answer()["points"]), [
             {"text": "First", "gap": False},
             {"text": "Second", "gap": False},
             {"text": "😀 Useful   news", "gap": True, "mark": [3, 16], "note": "Worth reading"},
@@ -94,14 +95,14 @@ class ScoringChecks(unittest.IsolatedAsyncioTestCase):
         await self.assert_isolated()
 
     async def test_reading_failure_is_isolated(self):
-        reading = worker.reading
+        reading = scoring.reading
 
         def build(text, points):
             if text == "":
                 raise ValueError("bad reading")
             return reading(text, points)
 
-        with patch.object(worker, "reading", side_effect=build):
+        with patch.object(scoring, "reading", side_effect=build):
             await self.assert_isolated()
 
     async def test_judge_failure_is_isolated(self):

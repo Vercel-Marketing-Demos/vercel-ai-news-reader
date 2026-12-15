@@ -26,13 +26,19 @@ async function followUp(formData: FormData) {
   refresh();
 }
 
-// `followUps`: show the follow-up action. The page passes it when the flag is on.
-export function Story({ item, followUps = false, size = "row" }: { item: FeedItem; followUps?: boolean; size?: StorySize }) {
+// `followUps`: show the follow-up action. The page passes it when the flag is on. `open`: start open,
+// as a story you just added does.
+export function Story({
+  item,
+  followUps = false,
+  size = "row",
+  open = false,
+}: { item: FeedItem; followUps?: boolean; size?: StorySize; open?: boolean }) {
   const hasMore = Boolean(item.detail) || item.takeaways.length > 0;
   const clamp = { lead: "", card: "line-clamp-3", row: "line-clamp-2" }[size];
   return (
     <li className={size === "card" ? "sm:has-[details[open]]:col-span-2" : "sm:col-span-2"}>
-      <details name="story" className="drawer group h-full rounded-xl border border-line">
+      <details name="story" open={open} className="drawer group h-full rounded-xl border border-line">
         <summary
           className={`block cursor-pointer list-none p-5 hover:bg-surface/50 [&::-webkit-details-marker]:hidden ${
             hasMore ? "group-open:pb-0" : ""
@@ -209,6 +215,7 @@ function Photo({ src, className }: { src: string; className: string }) {
 // Where it's from and when, and the interests it matched, each in its own color.
 function Meta({ item }: { item: FeedItem }) {
   const via = item.coverage ? `via ${item.coverage.source}` : item.headlineOnly ? "Headline only" : null;
+  const added = item.addedByYou ? "Added by you" : null;
   return (
     <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
       <span className="flex items-center gap-1.5">
@@ -219,7 +226,7 @@ function Meta({ item }: { item: FeedItem }) {
         >
           {item.source[0]}
         </span>
-        {[item.source, timeAgo(item.published_at), via].filter(Boolean).join(" · ")}
+        {[item.source, timeAgo(item.published_at), via, added].filter(Boolean).join(" · ")}
       </span>
       {item.topics.map((topic) => (
         <span key={topic} className="tint rounded-full px-2 py-0.5" style={{ "--hue": hue(topic) } as CSSProperties}>

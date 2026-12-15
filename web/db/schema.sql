@@ -112,3 +112,11 @@ create table if not exists chat_days (
   day           date primary key,
   conversations integer not null default 0
 );
+
+-- "Tell me about this": a link you paste in is read and scored by the Python API (backend/api.py).
+-- It stays in your feed whichever sources are on. added_days caps how many it reads a day.
+alter table articles add column if not exists added_at timestamptz;
+create table if not exists added_days (
+  day   date primary key,
+  links integer not null default 0
+);
