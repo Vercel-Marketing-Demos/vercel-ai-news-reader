@@ -27,8 +27,14 @@ const config = await withEve({
   },
 });
 
-// withEve has no bindings option, so give Ask Signal its private line to the API here.
+// withEve has no bindings option, so give Ask Signal's service (whatever withEve names it) its
+// private line to the API here.
 export default {
   ...config,
-  services: { ...config.services, eve: { ...config.services.eve, bindings: [api] } },
+  services: Object.fromEntries(
+    Object.entries(config.services).map(([name, service]) => [
+      name,
+      service.framework === "eve" ? { ...service, bindings: [api] } : service,
+    ]),
+  ),
 };
