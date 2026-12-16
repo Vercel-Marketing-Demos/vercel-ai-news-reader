@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 import { refresh } from "next/cache";
-import { EXCERPT_CHARS, addFollowUp, type FeedItem, type Paragraph } from "@/lib/db";
+import { EXCERPT_CHARS, addFollowUp, removeAddedStory, type FeedItem, type Paragraph } from "@/lib/db";
 import { followUpsFlag } from "@/flags";
 import { hue } from "@/lib/hue";
 import { timeAgo } from "@/lib/time";
@@ -23,6 +23,12 @@ async function followUp(formData: FormData) {
   "use server";
   if (!(await followUpsFlag())) throw new Error("Follow-ups are turned off");
   await addFollowUp(String(formData.get("article")), String(formData.get("preset") ?? formData.get("task") ?? ""));
+  refresh();
+}
+
+async function remove(formData: FormData) {
+  "use server";
+  await removeAddedStory(String(formData.get("article")));
   refresh();
 }
 
@@ -138,6 +144,12 @@ export function Story({
               <a href={item.coverage.url} target="_blank" rel="noreferrer" className="text-sm font-medium text-accent hover:underline">
                 {item.coverage.source}&apos;s coverage ↗
               </a>
+            )}
+            {item.addedByYou && (
+              <form action={remove} className="ml-auto">
+                <input type="hidden" name="article" value={item.id} />
+                <button className="text-sm text-muted hover:text-foreground">Remove</button>
+              </form>
             )}
           </div>
 

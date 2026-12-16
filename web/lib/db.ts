@@ -170,6 +170,14 @@ export async function addFollowUp(articleId: string, task: string) {
   `;
 }
 
+// Remove a story you added with "Tell me about this". One that's only here because you added it was
+// saved the moment you added it, so it's deleted, with its score and follow-ups. One that also came
+// from a source keeps its place there and just stops being marked as yours.
+export async function removeAddedStory(id: string) {
+  await sql`delete from articles where id = ${id} and published_at = added_at`;
+  await sql`update articles set added_at = null where id = ${id}`;
+}
+
 export async function setFollowUpDone(id: string, done: boolean) {
   await sql`update follow_ups set done = ${done} where id = ${id}::bigint`;
 }
