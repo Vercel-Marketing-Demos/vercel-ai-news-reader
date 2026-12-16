@@ -79,6 +79,7 @@ function FeedSlide({ stories }: { stories: FeedItem[] }) {
           <span className="block rounded-md bg-surface p-0.5 text-xs">
             <span className="inline-block rounded bg-background px-2 py-1 shadow-sm">Most relevant</span>
             <span className="inline-block px-2 py-1 text-muted">Latest</span>
+            <span className="inline-block px-2 py-1 text-muted">Added by you</span>
           </span>
         </Target>
       </div>

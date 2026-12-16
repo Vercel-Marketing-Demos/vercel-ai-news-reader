@@ -90,7 +90,8 @@ export async function setSourceEnabled(name: string, enabled: boolean) {
   await sql`update feeds set enabled = ${enabled} where name = ${name}`;
 }
 
-export type Sort = "relevance" | "latest";
+// "added": only the links you pasted into "Tell me about this", newest first.
+export type Sort = "relevance" | "latest" | "added";
 
 // The opening shown for stories without a reading view yet (not scored, or scored before it existed).
 export const EXCERPT_CHARS = 600;
@@ -116,11 +117,13 @@ export async function getFeed(sort: Sort, filter: string | null): Promise<FeedIt
     where (a.source in (select name from feeds where enabled) or a.added_at is not null)
       -- A story that another one was interpreted from shows inside that one, not twice.
       and not exists (select 1 from articles p where p.covered_by = a.id and p.source in (select name from feeds where enabled))
-      and (${sort} = 'latest' or a.published_at > now() - interval '7 days')
+      and (${sort} <> 'relevance' or a.published_at > now() - interval '7 days')
+      and (${sort} <> 'added' or a.added_at is not null)
       and (${filter}::text is null
         or (${filter} = 'no-match' and s.article_id is not null and s.score is null)
         or ${filter} = any(s.topics))
-    order by case when ${sort} = 'relevance' then s.score end desc nulls last, a.published_at desc
+    order by case when ${sort} = 'relevance' then s.score end desc nulls last,
+      case when ${sort} = 'added' then a.added_at end desc nulls last, a.published_at desc
     limit 50
   `;
   return rows as FeedItem[];
