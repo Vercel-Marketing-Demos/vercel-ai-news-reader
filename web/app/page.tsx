@@ -10,6 +10,7 @@ import { Story, type StorySize } from "./story";
 const SORTS: { value: Sort; label: string }[] = [
   { value: "relevance", label: "Most relevant" },
   { value: "latest", label: "Latest" },
+  { value: "added", label: "Added by you" },
 ];
 
 // The sort and filter live in the URL, so every view is a link you can share.
@@ -25,7 +26,7 @@ export default async function FeedPage({ searchParams }: PageProps<"/">) {
   if (!(await getProfile())) redirect("/setup");
 
   const params = await searchParams;
-  const sort: Sort = params.sort === "latest" ? "latest" : "relevance";
+  const sort: Sort = SORTS.find(({ value }) => value === params.sort)?.value ?? "relevance";
   const topics = await getFeedTopics();
   const filters = [
     { value: null, label: "All" },
@@ -34,7 +35,7 @@ export default async function FeedPage({ searchParams }: PageProps<"/">) {
   ];
   const filter = filters.find(({ value }) => value === params.filter)?.value ?? null;
   const [feed, followUps] = await Promise.all([getFeed(sort, filter), followUpsFlag()]);
-  // Ranked by relevance, the feed is laid out like a front page. Latest, and No match, are plain lists.
+  // Ranked by relevance, the feed is laid out like a front page. The other views, and No match, are plain lists.
   const front = sort === "relevance" && filter !== "no-match";
 
   return (
@@ -69,7 +70,11 @@ export default async function FeedPage({ searchParams }: PageProps<"/">) {
 
       {feed.length === 0 ? (
         <p className="mt-10 rounded-xl border border-dashed border-line p-10 text-center text-muted">
-          {filter ? "No stories here yet." : "Scanning the news…"}
+          {filter
+            ? "No stories here yet."
+            : sort === "added"
+              ? "Paste a link above, and Signal adds it here."
+              : "Scanning the news…"}
         </p>
       ) : (
         <ol className="mt-8 grid gap-4 sm:grid-cols-2">
