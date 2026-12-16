@@ -142,6 +142,25 @@ class ScoringChecks(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(judged["fails"], "Show notes")  # scored from its show notes instead
         self.assertEqual(judged["done"], "Show notes")
 
+    async def test_a_pasted_episode_is_transcribed_once_then_scored(self):
+        episode = {"id": "e", "title": "Episode", "source": "latent.space", "text": "", "read": True,
+                   "audio_url": "https://cdn.example/e.mp3", "transcribed_at": None}
+
+        async def fetch_all(conn, query, *params):
+            return [PROFILE] if "from profile" in query else [dict(episode)]
+
+        connection = MagicMock(__aenter__=AsyncMock(return_value=self.conn), __aexit__=AsyncMock(return_value=False))
+        with (patch.object(worker, "connect", AsyncMock(return_value=connection)),
+              patch.object(worker, "fetch_all", fetch_all),
+              patch.object(worker, "is_relevant", return_value=False),  # you asked, so no quick check
+              patch.object(worker, "transcribe", AsyncMock(return_value="Useful news")) as listened):
+            await worker.on_transcribe({"id": "e"})
+            episode["transcribed_at"] = "now"  # the queue redelivers the message
+            await worker.on_transcribe({"id": "e"})
+        listened.assert_awaited_once()
+        self.assertEqual(self.judge.await_count, 2)
+        self.assertEqual(self.judge.await_args_list[0].args[0]["text"], "Useful news")
+
 
 
 class ScanChecks(unittest.IsolatedAsyncioTestCase):

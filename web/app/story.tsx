@@ -216,7 +216,7 @@ function Photo({ src, className }: { src: string; className: string }) {
 function Meta({ item }: { item: FeedItem }) {
   const via = item.coverage ? `via ${item.coverage.source}` : item.headlineOnly ? "Headline only" : null;
   const added = item.addedByYou ? "Added by you" : null;
-  const audio = item.fromAudio ? "From the audio" : null;
+  const audio = item.fromAudio ? "From the audio" : item.listening ? "Listening to the episode…" : null;
   return (
     <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
       <span className="flex items-center gap-1.5">

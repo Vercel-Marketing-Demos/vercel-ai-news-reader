@@ -7,7 +7,7 @@ import { z } from "zod";
 // into the feed.
 export default defineTool({
   description:
-    "Read a link the visitor gives you: Signal reads the page, scores it against the reader's interests, and adds it to their feed. Returns the story's id, score, and why it matters.",
+    "Read a link the visitor gives you: Signal reads the page, scores it against the reader's interests, and adds it to their feed. Returns the story's id, score, and why it matters. For a podcast episode it returns listening: true and no score yet: Signal transcribes the episode first, and the score appears in the feed in a minute or so.",
   inputSchema: z.object({ url: z.string().url().max(2000).describe("The full link, starting with https://.") }),
   async execute({ url }) {
     const res = await fetch(new URL("read", process.env.API_INTERNAL_URL), {

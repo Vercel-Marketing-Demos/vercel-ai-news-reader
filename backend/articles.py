@@ -1,6 +1,7 @@
 """Read untrusted article links without granting access to the daemon's or the API's network."""
 
 import asyncio
+import html
 import io
 import ipaddress
 import re
@@ -123,7 +124,9 @@ async def chunks(response: httpx.Response, limit: int) -> AsyncIterator[bytes]:
 
 async def fetch_article(url: str) -> httpx.Response:
     async with open_url(url) as response:
-        body = b"".join([chunk async for chunk in chunks(response, PAGE_BYTES)])
+        # A podcast episode linked directly is far bigger than a page; the worker downloads it.
+        audio = response.headers.get("content-type", "").startswith("audio/")
+        body = b"" if audio else b"".join([chunk async for chunk in chunks(response, PAGE_BYTES)])
         return httpx.Response(response.status_code, headers=response.headers, content=body, request=response.request)
 
 
@@ -152,6 +155,10 @@ async def read_article(url: str) -> dict | None:
         # e.g. a 403 from a site that blocks cloud servers, a timeout, or an address we refuse
         print(f"[reader] couldn't fetch {url}: {error!r}")
         return None
+    site = httpx.URL(url).host.removeprefix("www.")
+    if response.headers.get("content-type", "").startswith("audio/"):
+        return {"title": httpx.URL(url).path.rsplit("/", 1)[-1], "site": site, "text": "", "image": None,
+                "description": None, "author": None, "audio_url": url}
     if "pdf" in response.headers.get("content-type", "") or response.content.startswith(b"%PDF"):
         try:
             title, text = read_pdf(response.content)
@@ -161,17 +168,33 @@ async def read_article(url: str) -> dict | None:
         if not text:  # a scan, with images of pages and no text
             print(f"[reader] no text in the PDF at {url}")
             return None
-        return {"title": title or httpx.URL(url).path.rsplit("/", 1)[-1], "site": httpx.URL(url).host.removeprefix("www."), "text": text[:ARTICLE_CHARS],
-                "image": None, "description": None, "author": None}
+        return {"title": title or httpx.URL(url).path.rsplit("/", 1)[-1], "site": site, "text": text[:ARTICLE_CHARS],
+                "image": None, "description": None, "author": None, "audio_url": None}
     page = trafilatura.bare_extraction(response.text, with_metadata=True)
+    audio_url = find_audio(response.text, url)
+    if audio_url and not (page and page.text):  # an episode page with no show notes
+        return {"title": page and page.title or url, "site": site, "text": "", "image": None,
+                "description": None, "author": None, "audio_url": audio_url}
     if not page or not page.text:
         print(f"[reader] no article text found at {url} ({response.headers.get('content-type')})")
         return None
     return {
         "title": page.title,
-        "site": page.sitename or httpx.URL(url).host.removeprefix("www."),  # names a pasted link, which has no feed
+        "site": page.sitename or site,  # names a pasted link, which has no feed
         "text": page.text[:ARTICLE_CHARS],
         "image": page.image if (page.image or "").startswith("https://") else None,
         "description": page.description,
         "author": page.author,
+        "audio_url": audio_url,
     }
+
+
+# A podcast episode's page plays its audio: in an <audio> player (Substack, beehiiv, most hosts),
+# or, on Apple Podcasts, from the first streamUrl in the page's data.
+AUDIO = re.compile(r'<audio\b[^>]*\bsrc="([^"]+)"|"streamUrl":"([^"]+)"')
+
+
+def find_audio(page: str, url: str) -> str | None:
+    if match := AUDIO.search(page):
+        return str(httpx.URL(url).join(html.unescape(match[1] or match[2])))
+    return None

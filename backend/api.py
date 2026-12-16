@@ -1,5 +1,6 @@
 """Signal's private API. It has no public route: the web app and Ask Signal reach it through service
-bindings. It reads a link you paste in with the same reader and scoring the scorer daemon uses."""
+bindings. It reads a link you paste in with the same reader and scoring the scorer daemon uses.
+A podcast episode goes to the scorer daemon through the queue, since only its container can transcribe."""
 
 import hashlib
 
@@ -9,6 +10,7 @@ from vercel.queue import ALL_DEPLOYMENTS, QueueClient
 
 from articles import read_article
 from db import connect, fetch_all
+from podcasts import TRANSCRIBE_BELOW
 from scoring import judge, save_score
 
 # Anyone with Signal's link can paste one in, and each costs an LLM call, so cap them per day.
@@ -63,15 +65,24 @@ async def read(link: Link):
         # A story already in Signal keeps its headline, source, and date; it gets the page's text.
         [article] = await fetch_all(
             conn,
-            """insert into articles (id, url, title, source, published_at, text, image, description, author, read_at, added_at)
-               values (%s, %s, %s, %s, now(), %s, %s, %s, %s, now(), now())
+            """insert into articles (id, url, title, source, published_at, text, image, description, author, audio_url, read_at, added_at)
+               values (%s, %s, %s, %s, now(), %s, %s, %s, %s, %s, now(), now())
                on conflict (id) do update set text = excluded.text, image = excluded.image,
-                 description = excluded.description, author = excluded.author, read_at = now(),
-                 added_at = coalesce(articles.added_at, now())
+                 description = excluded.description, author = excluded.author, audio_url = excluded.audio_url,
+                 read_at = now(), added_at = coalesce(articles.added_at, now())
                returning id, title, source, text, true as read""",
             article_id, url, page["title"] or url, page["site"], page["text"], page["image"], page["description"],
-            page["author"],
+            page["author"], page["audio_url"],
         )
+
+        # A podcast episode with only show notes: the scorer daemon listens to it, then scores it.
+        # Until then the story waits in your feed, unscored.
+        if page["audio_url"] and len(page["text"]) < TRANSCRIBE_BELOW:
+            await conn.execute("delete from scores where article_id = %s", (article_id,))
+            await queue.send("transcribe", {"id": article_id})
+            print(f"[api] listening to {article['title']}  (added by you)")
+            return await story(conn, article_id)
+
         result = await judge(article, profile)
         await save_score(conn, article_id, article, result, profile)
         print(f"[api] {result['score']:>3}  {article['title']}  (added by you)")
@@ -82,7 +93,8 @@ async def story(conn, article_id: str) -> dict:
     """What Signal made of a story: enough for the web app to open it, and for Ask Signal to answer."""
     [row] = await fetch_all(
         conn,
-        """select a.id, a.title, a.source, a.url, s.score, s.why, s.detail, s.takeaways
+        """select a.id, a.title, a.source, a.url, s.score, s.why, s.detail, s.takeaways,
+                  a.audio_url is not null and a.transcribed_at is null and s.article_id is null as listening
            from articles a left join scores s on s.article_id = a.id where a.id = %s""",
         article_id,
     )
