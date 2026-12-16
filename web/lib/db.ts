@@ -36,6 +36,8 @@ export type FeedItem = {
   headlineOnly: boolean; // the page couldn't be read, so Signal has only the headline and a line of summary
   coverage: { source: string; url: string } | null; // another source's story Signal read instead
   addedByYou: boolean; // pasted into "Tell me about this", not from one of your sources
+  fromAudio: boolean; // a podcast episode Signal transcribed and scored from what was said
+  listening: boolean; // a podcast episode you pasted, waiting for the scorer to transcribe it
 };
 
 // Null until you've said what you care about: then Signal opens on Setup to ask. Cached per request,
@@ -109,7 +111,8 @@ export async function getFeed(sort: Sort, filter: string | null): Promise<FeedIt
       coalesce(s.topics, '{}') as topics,
       coalesce(s.takeaways, '{}') as takeaways, coalesce(s.reading, '[]') as reading,
       a.image, a.description, a.author, left(a.text, ${EXCERPT_CHARS}) as excerpt,
-      a.added_at is not null as "addedByYou"
+      a.added_at is not null as "addedByYou", a.transcribed_at is not null as "fromAudio",
+      a.audio_url is not null and a.transcribed_at is null and s.article_id is null as listening
     from articles a
     left join scores s on s.article_id = a.id
     left join articles c on c.id = a.covered_by

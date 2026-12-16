@@ -4,6 +4,7 @@
 install backend/requirements.txt.
 """
 
+import hashlib
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -13,7 +14,9 @@ import api
 
 URL = "https://example.com/story"
 STORY = {"id": "abc", "title": "A story", "source": "Example", "url": URL, "score": 80, "why": "Worth it"}
-PAGE = {"title": "A story", "site": "Example", "text": "The article.", "image": None, "description": None, "author": None}
+PAGE = {"title": "A story", "site": "Example", "text": "The article.", "image": None, "description": None, "author": None,
+        "audio_url": None}
+EPISODE = {**PAGE, "text": "Show notes", "audio_url": "https://cdn.example/episode.mp3"}
 
 
 class ReadLinkChecks(unittest.TestCase):
@@ -33,7 +36,9 @@ class ReadLinkChecks(unittest.TestCase):
                 return [{"id": "abc", "title": "A story", "source": "Example", "text": "The article.", "read": True}]
             return [STORY]
 
-        conn = MagicMock(__aenter__=AsyncMock(), __aexit__=AsyncMock(return_value=False))
+        self.conn = MagicMock(execute=AsyncMock())
+        conn = MagicMock(__aenter__=AsyncMock(return_value=self.conn), __aexit__=AsyncMock(return_value=False))
+        self.send = AsyncMock()
         self.read = AsyncMock(return_value=PAGE)
         self.judge = AsyncMock(return_value={"score": 80, "why": "Worth it"})
         self.save = AsyncMock()
@@ -43,6 +48,7 @@ class ReadLinkChecks(unittest.TestCase):
             patch.object(api, "read_article", self.read),
             patch.object(api, "judge", self.judge),
             patch.object(api, "save_score", self.save),
+            patch.object(api.queue, "send", self.send),
         ):
             mock.start()
             self.addCleanup(mock.stop)
@@ -79,6 +85,18 @@ class ReadLinkChecks(unittest.TestCase):
         self.answers["slot"] = []
         self.assertEqual(self.post().status_code, 429)
         self.read.assert_not_awaited()
+
+    def test_an_episode_goes_to_the_scorer_to_be_transcribed(self):
+        self.read.return_value = EPISODE
+        self.assertEqual(self.post().status_code, 200)
+        self.send.assert_awaited_once_with("transcribe", {"id": hashlib.sha1(URL.encode()).hexdigest()[:16]})
+        self.judge.assert_not_awaited()  # the scorer judges it once it has the transcript
+
+    def test_an_episode_page_with_a_transcript_is_scored_now(self):
+        self.read.return_value = {**EPISODE, "text": "Transcript. " * 1000}
+        self.assertEqual(self.post().status_code, 200)
+        self.send.assert_not_awaited()
+        self.judge.assert_awaited_once()
 
     def test_unreadable_page(self):
         self.read.return_value = None

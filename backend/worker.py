@@ -2,6 +2,7 @@
 
 - Every 15 minutes it scans the news sources, reads each new article, and scores it.
 - When you change your interests, the web app queues a "rescore" and it rescores recent articles.
+- When you paste a podcast episode into "Tell me about this", the API queues a "transcribe".
 """
 
 import asyncio
@@ -15,6 +16,7 @@ from vercel.queue import ALL_DEPLOYMENTS, QueueClient, subscribe
 
 from articles import read_article
 from db import connect, fetch_all
+from podcasts import TRANSCRIBE_BELOW, transcribe
 from scoring import BRIEF_CHARS, ask, is_brief, judge, save_score
 from sources import fetch_stories
 
@@ -107,6 +109,8 @@ async def score(conn: psycopg.AsyncConnection, articles: list[dict], profile: di
 
     async def score_one(article: dict) -> None:
         try:
+            if article.get("audio_url") and not article.get("transcribed_at") and len(article["text"]) < TRANSCRIBE_BELOW:
+                article = await listen(conn, article)
             # With only a headline, read another source's coverage of the same news instead, if any.
             coverage = article.get("coverage") or (await find_coverage(conn, article) if is_brief(article) else None)
             subject = article
@@ -131,6 +135,20 @@ async def score(conn: psycopg.AsyncConnection, articles: list[dict], profile: di
         await asyncio.gather(*(score_one(article) for article in relevant[offset:offset + LLM_CONCURRENCY]))
 
 
+async def listen(conn: psycopg.AsyncConnection, article: dict) -> dict:
+    """An episode whose page is only show notes: score what was said in it instead."""
+    try:
+        text = await transcribe(article["audio_url"])
+    except Exception as error:
+        print(f"[scorer] couldn't transcribe {article['title']}; scoring its show notes: {error!r}")
+        return article
+    await conn.execute(
+        "update articles set text = %s, transcribed_at = now(), read_at = coalesce(read_at, now()) where id = %s",
+        (text, article["id"]),
+    )
+    return {**article, "text": text, "read": True}
+
+
 async def scan() -> None:
     async with await connect() as conn:
         stories = await fetch_stories(await fetch_all(conn, "select name, url from feeds where enabled"))
@@ -140,12 +158,12 @@ async def scan() -> None:
             new += await fetch_all(
                 conn,
                 """
-                insert into articles (id, url, title, source, published_at, text)
-                values (%s, %s, %s, %s, %s, %s)
+                insert into articles (id, url, title, source, published_at, text, audio_url)
+                values (%s, %s, %s, %s, %s, %s, %s)
                 on conflict do nothing
-                returning id, url, title, source, text, published_at, false as read
+                returning id, url, title, source, text, published_at, audio_url, false as read
                 """,
-                story.id, story.url, story.title, story.source, story.published_at, story.text,
+                story.id, story.url, story.title, story.source, story.published_at, story.text, story.audio_url,
             )
 
         # Read the page of each new article, and retry recent ones whose page failed before (the
@@ -163,14 +181,14 @@ async def scan() -> None:
               limit %s
               for update skip locked
             )
-            returning id, url, title, source, text, published_at, false as read
+            returning id, url, title, source, text, published_at, audio_url, transcribed_at, false as read
             """,
             READ_ATTEMPTS, [article["id"] for article in new], READ_BATCH_SIZE,
         )
         pages = await asyncio.gather(*(read_article(article["url"]) for article in claimed))
         read = {}
         for article, page in zip(claimed, pages):
-            if not page:
+            if not page or not page["text"]:
                 print(f"[scorer] couldn't read {article['url']}; keeping the feed's summary for now")
                 continue
             await conn.execute(
@@ -216,6 +234,27 @@ async def on_rescore(message: dict[str, str]) -> None:
     await rescore_pending()
 
 
+@subscribe(topic="transcribe", consumer_group="scorer")
+async def on_transcribe(message: dict[str, str]) -> None:
+    """An episode you pasted into "Tell me about this": listen to it, then score it. You asked, so it skips
+    the quick relevance check. A redelivered message rescores but doesn't transcribe again."""
+    async with await connect() as conn:
+        profile = next(iter(await fetch_all(conn, "select about, topics from profile")), None)
+        episodes = await fetch_all(
+            conn,
+            """select id, title, source, text, audio_url, transcribed_at, true as read from articles
+               where id = %s and audio_url is not null""",
+            message["id"],
+        )
+        for article in episodes if profile else []:
+            if not article["transcribed_at"]:
+                article = await listen(conn, article)
+            async with llm_slots:
+                result = await judge(article, profile)
+            await save_score(conn, article["id"], article, result, profile)
+            print(f"[scorer] {result['score']:>3}  {article['title']}  (added by you)")
+
+
 async def rescore_pending() -> None:
     async with await connect() as conn:
         # Treat queue messages only as hints. Claim the current DATABASE profile
@@ -236,6 +275,7 @@ async def rescore_pending() -> None:
         articles = await fetch_all(
             conn,
             """select a.id, a.title, a.source, a.text, a.published_at, a.read_at is not null as read,
+                      a.audio_url, a.transcribed_at,
                       case when c.id is null then null
                            else json_build_object('id', c.id, 'title', c.title, 'source', c.source, 'text', c.text)
                       end as coverage
@@ -268,13 +308,14 @@ async def main() -> None:
     stop = asyncio.Event()
     asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, stop.set)
 
-    # One task group: if the queue poller fails, the daemon exits with the error in its logs
+    # One task group: if a queue poller fails, the daemon exits with the error in its logs
     # and Vercel restarts it, instead of the poller dying silently while scans carry on.
     async with asyncio.TaskGroup() as tasks:
-        poller = tasks.create_task(queue.poll_and_handle(on_rescore))
+        pollers = [tasks.create_task(queue.poll_and_handle(handler)) for handler in (on_rescore, on_transcribe)]
         await scan_until(stop)
-        # A rescore interrupted here was never acknowledged, so the queue redelivers it.
-        poller.cancel()
+        # Work interrupted here was never acknowledged, so the queue redelivers it.
+        for poller in pollers:
+            poller.cancel()
 
 
 if __name__ == "__main__":

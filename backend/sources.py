@@ -21,6 +21,7 @@ class Story:
     source: str
     published_at: datetime
     text: str
+    audio_url: str | None = None  # a podcast episode's audio
 
     @property
     def id(self) -> str:
@@ -73,6 +74,7 @@ async def fetch_rss(client: httpx.AsyncClient, source: str, url: str) -> list[St
             source=source,
             published_at=entry_time(entry),
             text=plain_text(entry.get("summary", "")),
+            audio_url=next((e.href for e in entry.get("enclosures", []) if e.get("type", "").startswith("audio/")), None),
         )
         for entry in feed.entries[:STORIES_PER_SOURCE]
     ]
